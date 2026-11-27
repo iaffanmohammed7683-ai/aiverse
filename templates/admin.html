@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <style>
 :root{--ink:#09050d;--rose:#ff4fa3;--deep:#d92b84;--blush:#ffd3ea;--mist:#b997ac;--line:rgba(255,200,230,.13);--glass:rgba(255,255,255,.045);--ok:#4ade80;--warn:#fbbf24;--font:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -42,9 +43,10 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .c-ok{color:var(--ok)}.c-warn{color:var(--warn)}.c-rose{color:var(--rose)}
 
 .live{margin-top:20px;overflow:hidden}
-.lh{display:flex;justify-content:space-between;align-items:flex-start;padding:22px 24px 0;gap:12px}
+.lh{display:flex;justify-content:space-between;align-items:flex-start;padding:22px 24px 0;gap:12px;flex-wrap:wrap}
 .lh h2,.ch h2{font-size:1.1rem;font-weight:800;letter-spacing:-.02em}
 .lh p,.ch p{color:var(--mist);font-size:.82rem;margin-top:3px}
+.lh-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .upd{color:var(--ok);font-size:.82rem;font-weight:600;white-space:nowrap}
 .tools{display:flex;gap:14px;padding:16px 24px 20px;flex-wrap:wrap}
 .search{flex:1;min-width:240px;display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--mist)}
@@ -68,7 +70,7 @@ td.em{max-width:150px;word-break:break-all;line-height:1.35}
 .view{background:none;border:0;color:var(--rose);font-weight:600;font-size:.84rem;line-height:1.25;text-align:center;padding:4px}
 .view:hover{text-decoration:underline}
 .act{display:flex;gap:8px;white-space:nowrap}
-.b{padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.07);font-size:.84rem;font-weight:600;color:#fff}
+.b{padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.07);font-size:.84rem;font-weight:600;color:#fff;display:inline-flex;align-items:center;gap:7px}
 .b:disabled{opacity:.35;cursor:not-allowed}
 .b.go{background:linear-gradient(180deg,#e8338f,#c11f6c);border-color:rgba(255,120,190,.5);box-shadow:0 8px 22px -8px rgba(255,79,163,.85)}
 .b.go:disabled{background:rgba(255,255,255,.04);box-shadow:none;border-color:transparent}
@@ -134,7 +136,16 @@ dl{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;font-size:.9rem}dt{
   </div>
 
   <section class="glass live">
-    <div class="lh"><div><h2>Live registrations</h2><p id="showing"></p></div><span class="upd"><i class="dot"></i>Updating live</span></div>
+    <div class="lh">
+      <div><h2>Live registrations</h2><p id="showing"></p></div>
+      <div class="lh-right">
+        <button type="button" class="b go" id="downloadAllBtn">
+          <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Download all e-passes (.zip)
+        </button>
+        <span class="upd"><i class="dot"></i>Updating live</span>
+      </div>
+    </div>
     <div class="tools">
       <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.500-3.500"/></svg><input id="q" placeholder="Search by name, roll number, email, phone, department or college" aria-label="Search registrations"></label>
       <div class="seg" id="seg"><button class="on" data-f="all">All</button><button data-f="pending">Pending</button><button data-f="approved">Approved</button></div>
@@ -238,7 +249,7 @@ function render() {
       <td><span class="pill ${approved?"a":"p"}">${approved?"Approved":"Pending"}</span></td>
       <td><button class="view" data-v="${Number(r.id)}">View<br>screenshot</button></td>
       <td><div class="act">
-        <button class="b" data-e="${Number(r.id)}" ${!approved?"disabled":""}>${r.passed?"Resend e-pass":"Generate e-pass"}</button>
+        <button class="b" data-e="${Number(r.id)}" ${!approved?"disabled":""}>${r.passed?"Download e-pass":"Generate e-pass"}</button>
         <button class="b go" data-a="${Number(r.id)}" ${approved?"disabled":""}>Approve payment</button>
       </div></td></tr>`;
   }).join("");
@@ -263,16 +274,283 @@ async function showProof(id) {
     $("dShot").innerHTML=data.url?`<img src="${esc(data.url)}" alt="Payment screenshot">`:"No screenshot URL was returned.";
   } catch(error) { $("dShot").textContent=error.message; }
 }
-async function sendEpass(id) {
-  try {
-    await api(`/api/admin/registrations/${id}/epass`,{method:"POST",body:"{}"});
-    toast("E-pass email sent successfully."); await loadDashboard();
-  } catch(error) { toast(error.message); }
+
+/* ---------- E-PASS PNG GENERATOR + ZIP BUILDER ---------- */
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
+
+function renderPassPngBytes(student) {
+  return new Promise((resolve) => {
+    const W = 960, H = 520;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    // Dark plum gradient background
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#120412");
+    bg.addColorStop(0.55, "#2b0a28");
+    bg.addColorStop(1, "#0d020c");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Pink glow accents
+    const glow = ctx.createRadialGradient(220, 120, 20, 220, 120, 380);
+    glow.addColorStop(0, "rgba(255, 79, 163, 0.28)");
+    glow.addColorStop(1, "rgba(255, 79, 163, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Card border
+    drawRoundRect(ctx, 18, 18, W - 36, H - 36, 28);
+    ctx.strokeStyle = "rgba(255, 200, 230, 0.25)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Event Header
+    ctx.fillStyle = "#ff4fa3";
+    ctx.font = "800 18px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("OFFICIAL ENTRY E-PASS", 56, 76);
+
+    ctx.fillStyle = "#ffd3ea";
+    ctx.font = "800 46px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("AI VERSE 5.O", 56, 130);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+    ctx.font = "600 18px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("17, 18 & 19 December  •  Vaagdevi College of Engineering", 56, 164);
+
+    // Divider line
+    ctx.strokeStyle = "rgba(255, 200, 230, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(56, 194);
+    ctx.lineTo(590, 194);
+    ctx.stroke();
+
+    // Student Info
+    ctx.fillStyle = "rgba(255, 211, 234, 0.65)";
+    ctx.font = "600 14px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("DELEGATE NAME", 56, 232);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 30px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText(String(student.name || "").slice(0, 28), 56, 268);
+
+    ctx.fillStyle = "rgba(255, 211, 234, 0.65)";
+    ctx.font = "600 14px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("ROLL NUMBER & DEPARTMENT", 56, 314);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "600 21px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText(`${student.roll || ""}  •  ${student.dept || ""}`, 56, 344);
+
+    ctx.fillStyle = "rgba(255, 211, 234, 0.65)";
+    ctx.font = "600 14px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("COLLEGE / TRACKS", 56, 386);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.font = "500 16px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText(String(student.college || "").slice(0, 48), 56, 412);
+    ctx.fillText(String(student.parts || "All Tracks").slice(0, 52), 56, 436);
+
+    // Pass ID Pill
+    drawRoundRect(ctx, 56, 452, 240, 34, 17);
+    ctx.fillStyle = "rgba(255, 79, 163, 0.22)";
+    ctx.fill();
+    ctx.fillStyle = "#ffd3ea";
+    ctx.font = "800 16px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText(`PASS ID: ${student.pass_code}`, 76, 474);
+
+    // Right side QR Box
+    const qrX = 635, qrY = 95, qrSize = 265;
+    drawRoundRect(ctx, qrX, qrY, qrSize, qrSize, 22);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    const passUrl = `${window.location.origin}/pass/${student.pass_code}`;
+    if (typeof qrcode === "function") {
+      const qr = qrcode(0, "M");
+      qr.addData(passUrl);
+      qr.make();
+      const count = qr.getModuleCount();
+      const pad = 20;
+      const cell = (qrSize - pad * 2) / count;
+      ctx.fillStyle = "#11030f";
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(
+              Math.floor(qrX + pad + c * cell),
+              Math.floor(qrY + pad + r * cell),
+              Math.ceil(cell),
+              Math.ceil(cell)
+            );
+          }
+        }
+      }
+    }
+
+    ctx.fillStyle = "rgba(255, 211, 234, 0.8)";
+    ctx.font = "600 15px 'Plus Jakarta Sans', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Scan QR at Venue Entrance", qrX + qrSize / 2, qrY + qrSize + 36);
+    ctx.textAlign = "left";
+
+    canvas.toBlob(async (blob) => {
+      const buf = await blob.arrayBuffer();
+      resolve({ blob, bytes: new Uint8Array(buf) });
+    }, "image/png");
+  });
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// Pure-JS Uncompressed ZIP Builder (zero external dependencies)
+function buildZipBlob(files) {
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[i] = c >>> 0;
+  }
+  const crc32 = (bytes) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const nameBytes = enc.encode(f.name);
+    const data = f.bytes;
+    const crc = crc32(data);
+
+    const lh = new ArrayBuffer(30);
+    const lhv = new DataView(lh);
+    lhv.setUint32(0, 0x04034b50, true);
+    lhv.setUint16(4, 20, true);
+    lhv.setUint16(6, 0x0800, true);
+    lhv.setUint16(8, 0, true);
+    lhv.setUint16(10, 0, true);
+    lhv.setUint16(12, 0, true);
+    lhv.setUint32(14, crc, true);
+    lhv.setUint32(18, data.length, true);
+    lhv.setUint32(22, data.length, true);
+    lhv.setUint16(26, nameBytes.length, true);
+    lhv.setUint16(28, 0, true);
+    localParts.push(new Uint8Array(lh), nameBytes, data);
+
+    const cd = new ArrayBuffer(46);
+    const cdv = new DataView(cd);
+    cdv.setUint32(0, 0x02014b50, true);
+    cdv.setUint16(4, 20, true);
+    cdv.setUint16(6, 20, true);
+    cdv.setUint16(8, 0x0800, true);
+    cdv.setUint16(10, 0, true);
+    cdv.setUint16(12, 0, true);
+    cdv.setUint16(14, 0, true);
+    cdv.setUint32(16, crc, true);
+    cdv.setUint32(20, data.length, true);
+    cdv.setUint32(24, data.length, true);
+    cdv.setUint16(28, nameBytes.length, true);
+    cdv.setUint16(30, 0, true);
+    cdv.setUint16(32, 0, true);
+    cdv.setUint16(34, 0, true);
+    cdv.setUint16(36, 0, true);
+    cdv.setUint32(38, 0, true);
+    cdv.setUint32(42, offset, true);
+    centralParts.push(new Uint8Array(cd), nameBytes);
+
+    offset += 30 + nameBytes.length + data.length;
+  }
+
+  const cdSize = centralParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new ArrayBuffer(22);
+  const ev = new DataView(eocd);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: "application/zip" });
+}
+
+function safeFile(str) {
+  return String(str || "student").replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+async function generateAndDownloadPass(id) {
+  try {
+    const data = await api(`/api/admin/registrations/${id}/epass`, { method: "POST", body: "{}" });
+    const st = data.student;
+    const { blob } = await renderPassPngBytes(st);
+    triggerDownload(blob, `${safeFile(st.roll)}_${safeFile(st.name)}_${st.pass_code}.png`);
+    toast(`Downloaded E-Pass (${st.pass_code})`);
+    await loadDashboard();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+$("downloadAllBtn").addEventListener("click", async () => {
+  const btn = $("downloadAllBtn");
+  const prevText = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "Generating E-Passes...";
+  try {
+    const data = await api("/api/admin/epasses/generate-all", { method: "POST", body: "{}" });
+    const passes = data.passes || [];
+    if (!passes.length) {
+      toast("No approved registrations yet.");
+      return;
+    }
+    const zipFiles = [];
+    for (const st of passes) {
+      const { bytes } = await renderPassPngBytes(st);
+      zipFiles.push({
+        name: `${safeFile(st.roll)}_${safeFile(st.name)}_${st.pass_code}.png`,
+        bytes
+      });
+    }
+    const zipBlob = buildZipBlob(zipFiles);
+    triggerDownload(zipBlob, "AI_VERSE_5_EPasses.zip");
+    toast(`Downloaded ${passes.length} E-Passes in ZIP!`);
+    await loadDashboard();
+  } catch (error) {
+    toast(error.message || "Could not generate E-Passes.");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = prevText;
+  }
+});
+
 $("tb").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b)return;
   if(b.dataset.a) approve(Number(b.dataset.a));
-  if(b.dataset.e) sendEpass(Number(b.dataset.e));
+  if(b.dataset.e) generateAndDownloadPass(Number(b.dataset.e));
   if(b.dataset.v) showProof(Number(b.dataset.v));
 });
 $("dClose").onclick=()=>$("dlg").close();
