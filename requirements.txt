@@ -1,0 +1,7 @@
+flask
+supabase
+requests
+python-dotenv
+gunicorn
+pytesseract
+pillow

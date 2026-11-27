@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register | AI VERSE 5.O</title>
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#09050d;--rose:#ff4fa3;--blush:#ffd3ea;--mist:#c9a5bd;--line:rgba(255,200,230,.18);--bad:#ff8aa0;--font:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;background:var(--ink);color:var(--blush);font-family:var(--font);line-height:1.5;-webkit-font-smoothing:antialiased;position:relative;overflow-x:hidden}
+body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur(90px);z-index:-1}
+body::before{width:50vw;height:50vw;left:-12vw;top:-10vw;background:#a1167a;opacity:.75}
+body::after{width:44vw;height:44vw;right:-10vw;bottom:-12vw;background:#ff4fa3;opacity:.4}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--rose);outline-offset:3px;border-radius:6px}
+header{display:flex;justify-content:space-between;align-items:center;padding:22px clamp(18px,4.5vw,64px);font-size:.9rem}
+header b{font-weight:800;letter-spacing:-.02em;font-size:1.05rem}
+header a:last-child{color:var(--mist)}
+main{max-width:620px;margin:0 auto;padding:10px 18px 70px}
+h1{font-size:clamp(1.8rem,5vw,2.6rem);font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.sub{color:var(--mist);margin:8px 0 28px}
+.steps{display:flex;gap:10px;margin-bottom:18px;font-size:.85rem;font-weight:600}
+.steps span{flex:1;padding-top:10px;border-top:3px solid var(--line);color:var(--mist)}
+.steps span.on{border-color:var(--rose);color:var(--blush)}
+.glass{padding:clamp(20px,4vw,34px);border-radius:24px;background:rgba(255,255,255,.07);border:1px solid var(--line);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 30px 80px -30px rgba(255,79,163,.4),inset 0 1px 0 rgba(255,255,255,.14)}
+.pane{display:none}.pane.on{display:block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.full{grid-column:1/-1}
+label,.lab{display:block;font-size:.88rem;font-weight:600;margin-bottom:6px}
+input[type=text],input[type=email],input[type=tel],select{width:100%;padding:13px 15px;border-radius:12px;border:1px solid var(--line);background:rgba(9,5,13,.45);color:var(--blush);font:inherit;font-size:.97rem}
+select option{background:#1a0b1f}
+input::placeholder{color:rgba(201,165,189,.6)}
+input:focus,select:focus{outline:none;border-color:var(--rose);box-shadow:0 0 0 3px rgba(255,79,163,.22)}
+.err{display:none;margin-top:6px;font-size:.82rem;color:var(--bad)}
+.bad .err{display:block}.bad input,.bad select,.bad .drop{border-color:var(--bad)}
+.checks{display:grid;gap:8px}
+.checks label{display:flex;align-items:center;gap:12px;margin:0;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(9,5,13,.35);font-weight:500;cursor:pointer}
+.checks input{accent-color:var(--rose);width:17px;height:17px}
+.btns{display:flex;justify-content:space-between;gap:12px;margin-top:26px}
+.btn{padding:14px 30px;border-radius:999px;border:0;font:inherit;font-weight:800;font-size:.97rem;cursor:pointer;background:var(--rose);color:#2a0620;box-shadow:0 10px 36px -8px rgba(255,79,163,.8);transition:transform .2s}
+.btn:hover{transform:translateY(-2px)}
+.btn.ghost{background:rgba(255,255,255,.08);color:var(--blush);box-shadow:none;border:1px solid var(--line)}
+.pay{display:grid;grid-template-columns:200px 1fr;gap:22px;align-items:center;margin-bottom:24px}
+.qr{aspect-ratio:1;border-radius:18px;background:#fff;display:grid;place-items:center;overflow:hidden;color:#6b4a60;font-size:.8rem;text-align:center;padding:10px}
+.qr img{width:100%;height:100%;object-fit:contain}
+.amt{font-size:2rem;font-weight:800;letter-spacing:-.02em}
+.pay p{color:var(--mist);font-size:.92rem}
+.drop{display:flex;align-items:center;gap:14px;padding:16px;border-radius:14px;border:1px dashed rgba(255,200,230,.4);background:rgba(9,5,13,.35);cursor:pointer;font-size:.92rem}
+.drop img{width:52px;height:52px;border-radius:10px;object-fit:cover;display:none}
+.drop.has img{display:block}
+.drop small{color:var(--mist);display:block}
+.drop input{display:none}
+.done{text-align:center;padding:10px 0}
+.tick{width:64px;height:64px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;background:rgba(255,79,163,.18);border:1px solid var(--rose);font-size:1.6rem;color:var(--rose)}
+.done h2{font-size:1.6rem;letter-spacing:-.02em;margin-bottom:8px}
+.done p{color:var(--mist);max-width:42ch;margin:0 auto}
+.ref{display:inline-block;margin-top:20px;padding:10px 18px;border-radius:12px;background:rgba(9,5,13,.45);border:1px solid var(--line);font-weight:800;letter-spacing:.04em}
+@media(max-width:560px){.grid,.pay{grid-template-columns:1fr}.pay{justify-items:center;text-align:center}.qr{width:200px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><a href="index.html"><b>AI VERSE 5.O</b></a><a href="index.html">Back to home</a></header>
+
+<main>
+  <h1>Register for AI VERSE 5.O</h1>
+  <p class="sub">17, 18 &amp; 19 December. It takes about two minutes.</p>
+  <div class="steps" id="steps"><span class="on">Your details</span><span>Payment</span><span>Submitted</span></div>
+
+  <div class="glass">
+    <!-- step 1 -->
+    <form class="pane on" id="p1" novalidate>
+      <div class="grid">
+        <div class="full" data-f="name"><label for="name">Full name</label><input id="name" type="text" autocomplete="name" placeholder="As on your college ID"><div class="err">Enter your full name.</div></div>
+        <div data-f="roll"><label for="roll">Roll number</label><input id="roll" type="text" autocapitalize="characters"><div class="err">Enter your roll number.</div></div>
+        <div data-f="phone"><label for="phone">Phone (WhatsApp)</label><input id="phone" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit number"><div class="err">Enter a 10-digit mobile number.</div></div>
+        <div class="full" data-f="email"><label for="email">Email</label><input id="email" type="email" autocomplete="email" placeholder="Your e-pass will be sent here"><div class="err">Enter a valid email address.</div></div>
+        <div class="full" data-f="college"><label for="college">College</label><input id="college" type="text" value="Vaagdevi College of Engineering"><div class="err">Enter your college name.</div></div>
+        <div data-f="branch"><label for="branch">Branch</label>
+          <select id="branch"><option value="">Select</option><option>CSE</option><option>CSE (AI &amp; ML)</option><option>CSE (Data Science)</option><option>IT</option><option>ECE</option><option>EEE</option><option>Mechanical</option><option>Civil</option><option>Other</option></select><div class="err">Choose your branch.</div></div>
+        <div data-f="year"><label for="year">Year</label>
+          <select id="year"><option value="">Select</option><option>1st year</option><option>2nd year</option><option>3rd year</option><option>4th year</option></select><div class="err">Choose your year.</div></div>
+        <div class="full" data-f="parts"><span class="lab">What will you attend?</span>
+          <div class="checks">
+            <label><input type="checkbox" name="parts" value="AR/VR workshop"> AR/VR workshop</label>
+            <label><input type="checkbox" name="parts" value="Hands-on project building"> Hands-on project building</label>
+            <label><input type="checkbox" name="parts" value="Cultural"> Cultural</label>
+          </div><div class="err">Pick at least one.</div></div>
+      </div>
+      <div class="btns"><span></span><button class="btn" type="submit">Next</button></div>
+    </form>
+
+    <!-- step 2 -->
+    <form class="pane" id="p2" novalidate>
+      <div class="pay">
+        <div class="qr" id="qr">QR code will appear here</div>
+        <div><p>Scan with any UPI app and pay</p><div class="amt" id="amt"></div><p>Keep the screenshot and the UTR ID from your payment app.</p></div>
+      </div>
+      <div class="grid">
+        <div class="full" data-f="shot"><span class="lab">Payment screenshot</span>
+          <label class="drop" id="drop"><img id="thumb" alt=""><span id="dname">Choose an image<small>PNG or JPG, up to 5 MB</small></span><input id="shot" type="file" accept="image/*"></label>
+          <div class="err" id="shoterr">Upload a screenshot of your payment.</div></div>
+        <div class="full" data-f="utr"><label for="utr">UTR ID</label><input id="utr" type="text" inputmode="numeric" maxlength="12" placeholder="12-digit UTR / reference number"><div class="err">UTR is 12 digits, numbers only.</div></div>
+      </div>
+      <p style="margin-top:14px;color:var(--mist);font-size:.85rem">We check your screenshot automatically. It must show a successful payment of the full amount, with the same UTR you enter above.</p>
+      <div class="err" id="serr" style="margin-top:16px"></div>
+      <div class="btns"><button class="btn ghost" type="button" id="back">Back</button><button class="btn" type="submit">Next</button></div>
+    </form>
+
+    <!-- step 3 -->
+    <div class="pane done" id="p3">
+      <div class="tick" aria-hidden="true">&#10003;</div>
+      <h2>Registration submitted</h2>
+      <p>The organisers will verify your payment. Once approved, your e-pass is emailed to <b id="mail"></b>.</p>
+      <div class="ref" id="ref"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+/* Set these when the QR and fee are ready. */
+const QR_SRC = "/qr.png";   // put your QR image next to app.py as qr.png
+let FEE = 0;            // loaded from the server (set FEE in .env)
+
+const $ = id => document.getElementById(id);
+const data = {};
+const stepEls = [...$("steps").children];
+function go(n){
+  ["p1","p2","p3"].forEach((id,i)=>$(id).classList.toggle("on",i===n));
+  stepEls.forEach((el,i)=>el.classList.toggle("on",i<=n));
+  window.scrollTo({top:0});
+}
+function mark(key,ok){document.querySelector(`[data-f="${key}"]`).classList.toggle("bad",!ok);return ok}
+
+$("amt").textContent = "₹" + FEE;
+{const im=new Image();im.alt="Payment QR code";im.onload=()=>$("qr").replaceChildren(im);im.src=QR_SRC}
+fetch("/api/config").then(r=>r.json()).then(c=>{FEE=c.fee;$("amt").textContent="₹"+FEE}).catch(()=>{});
+
+$("phone").addEventListener("input",e=>e.target.value=e.target.value.replace(/\D/g,""));
+$("utr").addEventListener("input",e=>e.target.value=e.target.value.replace(/\D/g,""));
+
+$("p1").addEventListener("submit",e=>{
+  e.preventDefault();
+  const v = k => $(k).value.trim();
+  const checks = [...document.querySelectorAll('[name=parts]:checked')].map(c=>c.value);
+  const results = [
+    mark("name",v("name").length>=3), mark("roll",v("roll").length>=4),
+    mark("phone",/^[6-9]\d{9}$/.test(v("phone"))), mark("email",/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email"))),
+    mark("college",v("college").length>=3), mark("branch",!!v("branch")), mark("year",!!v("year")),
+    mark("parts",checks.length>0)
+  ];
+  if(results.includes(false)){document.querySelector(".bad input,.bad select")?.focus();return}
+  Object.assign(data,{name:v("name"),roll:v("roll").toUpperCase(),phone:v("phone"),email:v("email"),college:v("college"),branch:v("branch"),year:v("year"),parts:checks});
+  go(1);
+});
+
+$("shot").addEventListener("change",e=>{
+  const f=e.target.files[0], err=$("shoterr");
+  $("drop").classList.remove("has");
+  if(!f){return}
+  if(!f.type.startsWith("image/")){err.textContent="Upload an image file (PNG or JPG).";mark("shot",false);e.target.value="";return}
+  if(f.size>5*1024*1024){err.textContent="That file is over 5 MB. Upload a smaller screenshot.";mark("shot",false);e.target.value="";return}
+  mark("shot",true);
+  $("thumb").src=URL.createObjectURL(f);
+  $("drop").classList.add("has");
+  $("dname").firstChild.textContent=f.name;
+});
+
+$("back").onclick=()=>go(0);
+$("p2").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const file=$("shot").files[0];
+  if(!file){$("shoterr").textContent="Upload a screenshot of your payment.";mark("shot",false)}
+  const okUtr=mark("utr",/^\d{12}$/.test($("utr").value));
+  if(!file||!okUtr){return}
+  data.utr=$("utr").value;
+  const body=new FormData();
+  Object.entries(data).forEach(([k,v])=>body.append(k,Array.isArray(v)?v.join(", "):v));
+  body.append("screenshot",file);
+  const btn=$("p2").querySelector(".btn:not(.ghost)"), serr=$("serr");
+  serr.style.display="none"; btn.disabled=true; btn.textContent="Checking your payment...";
+  try{
+    const res=await fetch("/api/register",{method:"POST",body});
+    const out=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(out.error||"Something went wrong. Please try again.");
+    $("mail").textContent=data.email; $("ref").textContent="Reference: "+out.ref; go(2);
+  }catch(err){
+    serr.textContent=err instanceof TypeError?"Could not reach the server. Check your connection and try again.":err.message; serr.style.display="block";
+  }finally{btn.disabled=false;btn.textContent="Next"}
+});
+</script>
+</body>
+</html>
