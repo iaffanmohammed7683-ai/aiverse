@@ -37,9 +37,6 @@ IST = ZoneInfo("Asia/Kolkata")
 # These templates exist in api/templates/.
 PAGES = {"index.html", "register.html", "login.html"}
 
-PAYEE_MATCH = os.getenv("PAYEE_MATCH", "").strip().lower()
-STRICT = os.getenv("VERIFY_STRICT") == "1"
-
 Image.MAX_IMAGE_PIXELS = 40_000_000
 tries = {}
 
@@ -121,7 +118,6 @@ def qr():
 
 @app.get("/pass/<code>")
 def pass_page(code):
-    # Your project contains verify_ticket.html, not epass.html.
     return render_template("verify_ticket.html", code=code)
 
 
@@ -211,257 +207,218 @@ def too_many(ip, limit=8, window=3600):
     return len(hits) > limit
 
 
-KEYWORDS = r"upi|utr|paid|payment|transaction|txn|bank|₹|rs\.?|inr|sent|success|ref"
-FAILED = r"fail|declin|unsuccessful|reversed|pending|processing"
-SUCCESS = r"success|completed|paid|sent|credited|debited"
-
-
 def digit_runs(text):
     matches = re.findall(r"(?:\d[\s-]?){10,14}", text)
     return {re.sub(r"\D", "", match) for match in matches}
 
 
-def near(a, b, k):
-    return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= k
-
-
 def ocr_text(data, utr):
-    """Read a payment screenshot locally with Tesseract."""
+    """Fast OCR optimised for Render free tier. Returns (text, ocr_error)."""
     try:
         img = Image.open(BytesIO(data))
         img.load()
         img = ImageOps.exif_transpose(img).convert("L")
 
-        if img.width < 900:
+        # Keep image sized reasonably so Tesseract finishes in 1-4 seconds
+        if img.width < 700:
             img = img.resize((img.width * 2, img.height * 2))
+        img.thumbnail((1500, 2200))
 
-        img.thumbnail((2400, 4000))
-
+        # Invert dark-mode payment screenshots (like PhonePe dark theme)
         if sum(img.resize((32, 32)).getdata()) / 1024 < 110:
             img = ImageOps.invert(img)
 
         img = ImageOps.autocontrast(img)
-        text = ""
 
-        for psm in (6, 11):
+        text = pytesseract.image_to_string(img, config="--psm 6", timeout=10)
+        if utr not in digit_runs(text):
             text += "\n" + pytesseract.image_to_string(
-                img, config=f"--psm {psm}", timeout=20
+                img, config="--psm 11", timeout=8
             )
-            if utr in digit_runs(text):
-                break
+        return text, None
+    except pytesseract.TesseractNotFoundError:
+        app.logger.error("Tesseract binary is not installed on the server.")
+        return "", "OCR engine is not installed on the server. Deploy using Docker."
+    except Exception as e:
+        app.logger.exception("OCR failed: %s", e)
+        return "", "Could not read your screenshot. Please upload a clear payment screenshot."
 
-        return text
-    except Exception:
-        return ""
 
+def verify_amount_and_utr(text, utr):
+    """Verify ONLY that both the exact FEE amount and exact UTR appear in the screenshot."""
+    if not text or len(text.strip()) < 10:
+        return "Could not read text from the screenshot. Upload a clearer full-screen screenshot."
 
-def check_payment(text, utr):
-    """Return (problem, verified, note)."""
-    t = text.lower()
+    # 1. Verify exact UTR
+    if utr not in digit_runs(text):
+        return "UTR ID in the screenshot does not match the UTR ID you entered."
 
-    if len(t.strip()) < 60:
-        return None, False, "Check manually: screenshot text could not be read"
+    # 2. Verify exact FEE amount (e.g. 500 or 500.00)
+    if FEE > 0:
+        amount_pattern = rf"(?<![\d,.])(?:{FEE}|{FEE:,})(?:\.00?)?(?!\d)"
+        if not re.search(amount_pattern, text.lower()):
+            return f"Payment amount ₹{FEE} was not found in the screenshot."
 
-    if not re.search(KEYWORDS, t):
-        return (
-            "That doesn't look like a payment screenshot. "
-            "Upload the confirmation screen from your UPI app.",
-            False,
-            "",
-        )
-
-    if re.search(FAILED, t) and not re.search(SUCCESS, t):
-        return "The screenshot doesn't show a successful payment.", False, ""
-
-    runs = digit_runs(text)
-    exact = utr in runs
-
-    if not exact:
-        twelve = [run for run in runs if len(run) == 12]
-        if twelve and not any(near(run, utr, 2) for run in twelve):
-            return (
-                "The UTR in your screenshot doesn't match the UTR you entered. "
-                "Check both and try again.",
-                False,
-                "",
-            )
-
-    amount_pattern = rf"(?<![\d,.])(?:{FEE}|{FEE:,})(?:\.00?)?(?!\d)"
-    amount_ok = not FEE or bool(re.search(amount_pattern, t))
-    payee_ok = not PAYEE_MATCH or PAYEE_MATCH in t
-
-    if exact and amount_ok and payee_ok:
-        return None, True, "Passed: UTR and amount found in the screenshot"
-
-    notes = [
-        note
-        for ok, note in (
-            (exact, "UTR not read exactly"),
-            (amount_ok, f"amount Rs {FEE} not found"),
-            (payee_ok, "payee not seen"),
-        )
-        if not ok
-    ]
-    return None, False, "Check manually: " + ", ".join(notes)
+    return None
 
 
 @app.post("/api/register")
 def register():
-    form = request.form
-    data_fields = {
-        key: (form.get(key) or "").strip()
-        for key in (
-            "name", "roll", "phone", "email",
-            "college", "branch", "year", "utr",
-        )
-    }
-    parts = [
-        part.strip()
-        for part in (form.get("parts") or "").split(",")
-        if part.strip()
-    ]
-
-    def bad(message):
-        return jsonify(error=message), 400
-
-    if not 3 <= len(data_fields["name"]) <= 80:
-        return bad("Enter your full name.")
-
-    if not 4 <= len(data_fields["roll"]) <= 20:
-        return bad("Enter a valid roll number.")
-
-    if not re.fullmatch(r"[6-9]\d{9}", data_fields["phone"]):
-        return bad("Enter a 10-digit mobile number.")
-
-    if (
-        len(data_fields["email"]) > 120
-        or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", data_fields["email"])
-    ):
-        return bad("Enter a valid email address.")
-
-    if (
-        not 3 <= len(data_fields["college"]) <= 120
-        or not data_fields["branch"]
-        or not data_fields["year"]
-    ):
-        return bad("Fill in all the details.")
-
-    if not parts or not set(parts) <= PARTS:
-        return bad("Pick at least one part to attend.")
-
-    if not re.fullmatch(r"\d{12}", data_fields["utr"]):
-        return bad("UTR must be 12 digits.")
-
-    screenshot = request.files.get("screenshot")
-    image_data = screenshot.read() if screenshot else b""
-    extension = sniff(image_data)
-
-    if (
-        not image_data
-        or not extension
-        or len(image_data) > 5 * 1024 * 1024
-    ):
-        return bad("Upload a PNG, JPG or WebP screenshot under 5 MB.")
-
-    ip = (
-        request.headers.get("X-Forwarded-For", request.remote_addr or "")
-        .split(",")[0]
-        .strip()
-    )
-    if too_many(ip):
-        return jsonify(
-            error="Too many attempts. Please wait a while and try again."
-        ), 429
-
-    digest = hashlib.sha256(image_data).hexdigest()
-
-    existing_utr = (
-        sb.table("registrations")
-        .select("id")
-        .eq("utr", data_fields["utr"])
-        .limit(1)
-        .execute()
-        .data
-    )
-    if existing_utr:
-        return jsonify(
-            error="This UTR ID has already been used. Check it and try again."
-        ), 409
-
-    existing_proof = (
-        sb.table("registrations")
-        .select("id")
-        .eq("proof_hash", digest)
-        .limit(1)
-        .execute()
-        .data
-    )
-    if existing_proof:
-        return jsonify(error="This screenshot has already been used."), 409
-
-    problem, verified, note = check_payment(
-        ocr_text(image_data, data_fields["utr"]),
-        data_fields["utr"],
-    )
-    if problem:
-        return jsonify(error=problem), 422
-
-    if STRICT and not verified:
-        return jsonify(
-            error=(
-                "We couldn't confirm your payment from this screenshot. "
-                "Upload a clearer full-screen screenshot that shows the UTR and amount."
+    try:
+        form = request.form
+        data_fields = {
+            key: (form.get(key) or "").strip()
+            for key in (
+                "name", "roll", "phone", "email",
+                "college", "branch", "year", "utr",
             )
-        ), 422
-
-    reference = "AV5-" + "".join(
-        secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        for _ in range(6)
-    )
-    storage_path = f"{reference}.{extension}"
-
-    content_type = "image/jpeg" if extension == "jpg" else f"image/{extension}"
-
-    try:
-        sb.storage.from_(BUCKET).upload(
-            storage_path,
-            image_data,
-            {"content-type": content_type},
-        )
-    except Exception:
-        return jsonify(
-            error="Could not save your screenshot. Please try again."
-        ), 502
-
-    try:
-        registration = {
-            **data_fields,
-            "ref": reference,
-            "parts": ", ".join(parts),
-            "proof_path": storage_path,
-            "proof_hash": digest,
-            "verified": verified,
-            "verify_note": note,
         }
-        sb.table("registrations").insert(registration).execute()
+        parts = [
+            part.strip()
+            for part in (form.get("parts") or "").split(",")
+            if part.strip()
+        ]
 
-    except APIError as error:
-        sb.storage.from_(BUCKET).remove([storage_path])
-        message = str(error).lower()
+        def bad(message):
+            return jsonify(error=message), 400
 
-        if "proof_hash" in message:
-            return jsonify(error="This screenshot has already been used."), 409
+        if not 3 <= len(data_fields["name"]) <= 80:
+            return bad("Enter your full name.")
 
-        if "utr" in message:
+        if not 4 <= len(data_fields["roll"]) <= 20:
+            return bad("Enter a valid roll number.")
+
+        if not re.fullmatch(r"[6-9]\d{9}", data_fields["phone"]):
+            return bad("Enter a 10-digit mobile number.")
+
+        if (
+            len(data_fields["email"]) > 120
+            or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", data_fields["email"])
+        ):
+            return bad("Enter a valid email address.")
+
+        if (
+            not 3 <= len(data_fields["college"]) <= 120
+            or not data_fields["branch"]
+            or not data_fields["year"]
+        ):
+            return bad("Fill in all the details.")
+
+        if not parts or not set(parts) <= PARTS:
+            return bad("Pick at least one part to attend.")
+
+        if not re.fullmatch(r"\d{12}", data_fields["utr"]):
+            return bad("UTR must be 12 digits.")
+
+        screenshot = request.files.get("screenshot")
+        image_data = screenshot.read() if screenshot else b""
+        extension = sniff(image_data)
+
+        if (
+            not image_data
+            or not extension
+            or len(image_data) > 5 * 1024 * 1024
+        ):
+            return bad("Upload a PNG, JPG or WebP screenshot under 5 MB.")
+
+        ip = (
+            request.headers.get("X-Forwarded-For", request.remote_addr or "")
+            .split(",")[0]
+            .strip()
+        )
+        if too_many(ip):
+            return jsonify(
+                error="Too many attempts. Please wait a while and try again."
+            ), 429
+
+        digest = hashlib.sha256(image_data).hexdigest()
+
+        existing_utr = (
+            sb.table("registrations")
+            .select("id")
+            .eq("utr", data_fields["utr"])
+            .limit(1)
+            .execute()
+            .data
+        )
+        if existing_utr:
             return jsonify(
                 error="This UTR ID has already been used. Check it and try again."
             ), 409
 
-        return jsonify(
-            error="Could not save your registration. Please try again."
-        ), 500
+        existing_proof = (
+            sb.table("registrations")
+            .select("id")
+            .eq("proof_hash", digest)
+            .limit(1)
+            .execute()
+            .data
+        )
+        if existing_proof:
+            return jsonify(error="This screenshot has already been used."), 409
 
-    return jsonify(ref=reference)
+        # OCR + verify ONLY Amount and UTR
+        text, ocr_err = ocr_text(image_data, data_fields["utr"])
+        if ocr_err:
+            return jsonify(error=ocr_err), 422
+
+        problem = verify_amount_and_utr(text, data_fields["utr"])
+        if problem:
+            return jsonify(error=problem), 422
+
+        reference = "AV5-" + "".join(
+            secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+            for _ in range(6)
+        )
+        storage_path = f"{reference}.{extension}"
+        content_type = "image/jpeg" if extension == "jpg" else f"image/{extension}"
+
+        try:
+            sb.storage.from_(BUCKET).upload(
+                storage_path,
+                image_data,
+                {"content-type": content_type},
+            )
+        except Exception as err:
+            app.logger.exception("Supabase storage upload failed: %s", err)
+            return jsonify(
+                error="Could not save your screenshot. Please try again."
+            ), 502
+
+        try:
+            registration = {
+                **data_fields,
+                "ref": reference,
+                "parts": ", ".join(parts),
+                "proof_path": storage_path,
+                "proof_hash": digest,
+                "verified": True,
+                "verify_note": f"Verified: UTR {data_fields['utr']} and Rs {FEE} matched",
+            }
+            sb.table("registrations").insert(registration).execute()
+
+        except APIError as error:
+            sb.storage.from_(BUCKET).remove([storage_path])
+            message = str(error).lower()
+
+            if "proof_hash" in message:
+                return jsonify(error="This screenshot has already been used."), 409
+
+            if "utr" in message:
+                return jsonify(
+                    error="This UTR ID has already been used. Check it and try again."
+                ), 409
+
+            app.logger.exception("Supabase insert APIError: %s", error)
+            return jsonify(
+                error="Could not save your registration. Please try again."
+            ), 500
+
+        return jsonify(ref=reference)
+
+    except Exception as exc:
+        app.logger.exception("Unhandled error in /api/register: %s", exc)
+        return jsonify(error=f"Server error: {str(exc)}"), 500
 
 
 # ---------- admin ----------
