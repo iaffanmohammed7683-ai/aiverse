@@ -2,9 +2,9 @@ import os
 import re
 import time
 import hmac
-import html
 import secrets
 import hashlib
+import threading
 from io import BytesIO
 from datetime import date, datetime, timezone
 from functools import wraps
@@ -16,7 +16,7 @@ from PIL import Image, ImageOps
 from dotenv import load_dotenv
 from flask import (
     Flask, request, jsonify, session, redirect, send_from_directory,
-    abort, render_template, url_for
+    abort, render_template
 )
 from postgrest.exceptions import APIError
 from supabase import create_client
@@ -71,12 +71,31 @@ sb = create_client(
 )
 
 
-# ---------- health check ----------
+# ---------- health check & Render keep-alive ----------
 
 @app.get("/health")
+@app.get("/ping")
 def health():
     """Lightweight endpoint for Render and external uptime monitoring."""
     return jsonify(status="ok"), 200
+
+
+def _keep_alive():
+    ping_url = (
+        os.getenv("RENDER_EXTERNAL_URL") or os.getenv("SITE_URL") or ""
+    ).rstrip("/")
+    if not ping_url.startswith("http"):
+        return
+    while True:
+        time.sleep(600)
+        try:
+            requests.get(f"{ping_url}/health", timeout=10)
+        except Exception:
+            pass
+
+
+if os.getenv("APP_ENV") != "dev":
+    threading.Thread(target=_keep_alive, daemon=True).start()
 
 
 # ---------- pages ----------
@@ -593,46 +612,64 @@ def epass(rid):
         for _ in range(8)
     )
 
-    if not row["pass_code"]:
-        sb.table("registrations").update(
-            {"pass_code": code}
-        ).eq("id", rid).execute()
-
-    site_url = os.getenv("SITE_URL", "").rstrip("/")
-    pass_url = f"{site_url}/pass/{code}"
-    body = (
-        f"<p>Hi {html.escape(row['name'])},</p>"
-        "<p>Your registration for AI VERSE 5.O "
-        "(17, 18 &amp; 19 December) is approved.</p>"
-        f"<p>Your pass ID: <b>{html.escape(code)}</b></p>"
-        f'<p><a href="{html.escape(pass_url, quote=True)}">'
-        "Open your e-pass</a> and show the QR at the entrance.</p>"
-    )
-
-    try:
-        response = requests.post(
-            "https://api.resend.com/emails",
-            timeout=15,
-            headers={
-                "Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"
-            },
-            json={
-                "from": os.environ["MAIL_FROM"],
-                "to": [row["email"]],
-                "subject": "Your AI VERSE 5.O e-pass",
-                "html": body,
-            },
-        )
-        response.raise_for_status()
-    except requests.RequestException:
-        return jsonify(error="Could not send the email. Try again."), 502
-
     sb.table("registrations").update(
-        {"pass_sent": True}
+        {"pass_code": code, "pass_sent": True}
     ).eq("id", rid).execute()
 
-    return jsonify(ok=True)
+    return jsonify(
+        ok=True,
+        student={
+            "id": row["id"],
+            "name": row["name"],
+            "roll": row["roll"],
+            "dept": row["branch"],
+            "college": row["college"],
+            "parts": row.get("parts", ""),
+            "pass_code": code,
+        },
+    )
+
+
+@app.post("/api/admin/epasses/generate-all")
+@admin_only
+def generate_all_epasses():
+    rows = (
+        sb.table("registrations")
+        .select("*")
+        .eq("status", "approved")
+        .order("id", desc=False)
+        .range(0, 4999)
+        .execute()
+        .data
+    )
+
+    passes = []
+    for row in rows:
+        code = row["pass_code"] or "AVP-" + "".join(
+            secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+            for _ in range(8)
+        )
+        if not row["pass_code"] or not row.get("pass_sent"):
+            sb.table("registrations").update(
+                {"pass_code": code, "pass_sent": True}
+            ).eq("id", row["id"]).execute()
+
+        passes.append({
+            "id": row["id"],
+            "name": row["name"],
+            "roll": row["roll"],
+            "dept": row["branch"],
+            "college": row["college"],
+            "parts": row.get("parts", ""),
+            "pass_code": code,
+        })
+
+    return jsonify(ok=True, passes=passes)
 
 
 if __name__ == "__main__":
-    app.run(debug=os.getenv("APP_ENV") == "dev")
+    app.run(
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "5001")),
+        debug=os.getenv("APP_ENV") == "dev",
+    )
